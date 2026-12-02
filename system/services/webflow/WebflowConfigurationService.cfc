@@ -635,6 +635,10 @@ component {
 			var cb              = $getColdbox();
 			var instRefConfig   = webflow.getInstRefConfig();
 			var groupingViewlet = Len( instRefConfig.groupingConfigViewlet ?: "" ) ? instRefConfig.groupingConfigViewlet : "webflow.#webflowId#.instanceReferenceAdminGrouping";
+			var dbAdapter       = $getPresideObject( arguments.sourceObject ).getDbAdapter();
+			var lastActivesSql  = dbAdapter.isPostgreSql()
+				? "#dbAdapter.getGroupConcatSql( 'datemodified' )# AS last_actives"
+				: "GROUP_CONCAT( datemodified ) AS last_actives";
 			var groupedInstRefs = $getPresideObject( arguments.sourceObject ).selectData(
 				  filter       = "reference = :reference AND sub_reference IS NOT NULL"
 				, filterParams = { reference=arguments.webflowId }
@@ -642,7 +646,7 @@ component {
 				, selectFields = [
 					  "sub_reference AS reference_id"
 					, "COUNT( id ) AS total_no"
-					, "GROUP_CONCAT( datemodified ) AS last_actives"
+					, lastActivesSql
 				]
 			);
 			var groupingConfig  = {

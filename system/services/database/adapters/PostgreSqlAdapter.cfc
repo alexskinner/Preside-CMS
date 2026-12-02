@@ -11,7 +11,7 @@ component extends="BaseAdapter" {
 	}
 
 	public boolean function requiresManualCommitForTransactions(){
-		return true;
+		return false;
 	}
 
 	public array function getInsertSql( required string tableName, required array insertColumns, numeric noOfRows=1 ) {
@@ -137,6 +137,10 @@ component extends="BaseAdapter" {
 				   columnDef &= " smallint";
 				   arguments.maxLength = 0;
 				   break;
+				case "bit":
+				   columnDef &= " boolean";
+				   arguments.maxLength = 0;
+				   break;
 				case "bigint":
 				case "int":
 				case "float":
@@ -223,50 +227,43 @@ component extends="BaseAdapter" {
 		,          string tableAlias = ""
 		,          array  joins      = []
 	) {
+		var sql      = "update " & escapeEntity( arguments.tableName );
+		var delim    = "";
+		var col      = "";
+		var hasAlias = Len( Trim( arguments.tableAlias ) );
+		var entity   = "";
 
-
-		var sql      			= "update "& escapeEntity( arguments.tableName );
-		var delim    			= "";
-		var col      			= "";
-		var clauseSqlFromJoin	= "";
-		var clauseSql 			= "";
-
-		if ( Len( Trim( arguments.tableAlias ) ) ) {
+		if ( hasAlias ) {
 			sql &= " " & escapeEntity( arguments.tableAlias );
 		}
 		sql &= " set";
 
 		for( col in arguments.updateColumns ) {
-			sql &= delim & " " & col & " = :set__" & col;
+			entity = hasAlias && ListLen( col, "." ) eq 1 ? "#arguments.tableAlias#.#col#" : col;
+			sql &= delim & " " & escapeEntity( entity ) & " = :set__" & col;
 			delim = ",";
 		}
 
-		if ( ArrayLen( arguments.joins ) ) {
-
-			var firstJoinTable = arguments.joins[1];
-			sql &= " from #escapeEntity( firstJoinTable.tablename )# #escapeEntity( firstJoinTable.tablealias )#";
-			clauseSqlFromJoin = " #escapeEntity( firstJoinTable.tablealias )#.#escapeEntity( firstJoinTable.tablecolumn )# = #escapeEntity( firstJoinTable.jointotable )#.#escapeEntity( firstJoinTable.jointocolumn )#";
-
-			ArrayDeleteAt(arguments.joins,1);
+		if ( ArrayLen( arguments.joins ) && hasAlias ) {
+			sql &= " where " & escapeEntity( arguments.tableAlias ) & "." & escapeEntity( "id" ) & " in (";
+			sql &= " select " & escapeEntity( arguments.tableAlias ) & "." & escapeEntity( "id" );
+			sql &= " from " & escapeEntity( arguments.tableName ) & " " & escapeEntity( arguments.tableAlias );
 			sql &= getJoinSql(
 				  tableName  = arguments.tableName
 				, tableAlias = arguments.tableAlias
 				, joins      = arguments.joins
 			);
-		}
-
-		clauseSql = getClauseSql(
-			  tableAlias = arguments.tableAlias
-			, filter     = arguments.filter
-		);
-
-		if ( Len(clauseSql) ){
-			clauseSql &= len(clauseSqlFromJoin) ? ' and ' & clauseSqlFromJoin : '';
+			sql &= getClauseSql(
+				  tableAlias = arguments.tableAlias
+				, filter     = arguments.filter
+			);
+			sql &= " )";
 		} else {
-			clauseSql &= len(clauseSqlFromJoin) ? ' where ' & clauseSqlFromJoin : '';
+			sql &= getClauseSql(
+				  tableAlias = arguments.tableAlias
+				, filter     = arguments.filter
+			);
 		}
-
-		sql &= clauseSql;
 
 		return sql;
 	}
@@ -277,20 +274,31 @@ component extends="BaseAdapter" {
 		,          string tableAlias = ""
 		,          array  joins      = []
 	) {
-		var sql = "delete from "
+		var sql      = "delete from ";
+		var hasAlias = Len( Trim( arguments.tableAlias ) );
 
-		if(Len( Trim( arguments.tableAlias ) ) ) {
-			sql &= escapeEntity( arguments.tableName ) & ' as ' & escapeEntity( arguments.tableAlias );
+		if ( hasAlias ) {
+			sql &= escapeEntity( arguments.tableName ) & " as " & escapeEntity( arguments.tableAlias );
 		} else {
 			sql &= escapeEntity( arguments.tableName );
 		}
 
-		if ( ArrayLen( arguments.joins ) ) {
+		if ( ArrayLen( arguments.joins ) && hasAlias ) {
+			sql &= " where " & escapeEntity( arguments.tableAlias ) & "." & escapeEntity( "id" ) & " in (";
+			sql &= " select " & escapeEntity( arguments.tableAlias ) & "." & escapeEntity( "id" );
+			sql &= " from " & escapeEntity( arguments.tableName ) & " " & escapeEntity( arguments.tableAlias );
 			sql &= getJoinSql(
 				  tableName  = arguments.tableName
 				, tableAlias = arguments.tableAlias
 				, joins      = arguments.joins
 			);
+			sql &= getClauseSql(
+				  filter     = arguments.filter
+				, tableAlias = arguments.tableAlias
+			);
+			sql &= " )";
+
+			return sql;
 		}
 
 		return sql & getClauseSql(
@@ -313,28 +321,18 @@ component extends="BaseAdapter" {
 		,          boolean distinct      = false
 
 	) {
-		var newGroupBy  = "";
-		var sql         = arguments.distinct ? "select distinct" : "select";
-		var delim       = " ";
-		var col         = "";
+		var sql   = arguments.distinct ? "select distinct" : "select";
+		var delim = " ";
+		var col   = "";
 
 		for( col in arguments.selectColumns ){
 			sql &= delim & col;
 			delim = ", ";
 		}
-		if ( containsAggregateFunctions( sql ) ) {
-			delim = " ";
-			for( col in arguments.selectColumns ){
-				if ( !containsAggregateFunctions( col ) ) {
-					newGroupBy &= delim & REReplaceNoCase( col, "\s+as\s+""?\w+""?", "", "one" );
-					delim = ", ";
-				}
-			}
-		}
 
-		sql &= " from " & escapeEntity( arguments.tableName ) ;
+		sql &= " from " & escapeEntity( arguments.tableName );
 		if ( Len( arguments.tableAlias ) ) {
-			sql &= " " & escapeEntity( arguments.tableAlias ) ;
+			sql &= " " & escapeEntity( arguments.tableAlias );
 		}
 
 		if ( ArrayLen( arguments.joins ) ) {
@@ -347,12 +345,19 @@ component extends="BaseAdapter" {
 
 		sql &= getClauseSql( tableAlias = arguments.tableAlias, filter = arguments.filter );
 
-
-		if ( Len( Trim ( arguments.groupBy ) ) ) {
-			if ( containsAggregateFunctions( sql ) ) {
+		if ( Len( Trim( arguments.groupBy ) ) ) {
+			sql &= " group by " & arguments.groupBy;
+		} else if ( containsAggregateFunctions( sql ) ) {
+			var newGroupBy = "";
+			delim = " ";
+			for( col in arguments.selectColumns ){
+				if ( !containsAggregateFunctions( col ) ) {
+					newGroupBy &= delim & REReplaceNoCase( col, "\s+as\s+""?\w+""?", "", "one" );
+					delim = ", ";
+				}
+			}
+			if ( Len( Trim( newGroupBy ) ) ) {
 				sql &= " group by " & newGroupBy;
-			} else {
-				sql = reCompileGroupByForPostgreSql( sql, arguments.selectColumns, arguments.groupBy, arguments.tableAlias );
 			}
 		}
 
@@ -377,7 +382,11 @@ component extends="BaseAdapter" {
 	}
 
 	public string function getIfNullStatement( required string statement, required string alternativeStatement, required string alias ) {
-		return "IfNull( #arguments.statement#, #arguments.alternativeStatement# ) as #arguments.alias#";
+		return "Coalesce( #arguments.statement#, #arguments.alternativeStatement# ) as #arguments.alias#";
+	}
+
+	public boolean function canToggleForeignKeyChecks() {
+		return false;
 	}
 
 	public string function getToggleForeignKeyChecks(
@@ -387,45 +396,40 @@ component extends="BaseAdapter" {
 		return "alter table "& escapeEntity(arguments.tableName) &" "&( arguments.checksEnabled ? 'enable' : 'disable' ) & " trigger all";
 	}
 
-		private string function reCompileGroupByForPostgreSql( string sql, array select, string groupBy, string tableAlias ) {
-		var sqlNonGroupBy      = arguments.sql;
-		var strNonGroupBy      = Replace( arguments.groupBy, "group by", "", "all" );
-		var arrColumnInGroupBy = ListToArray( strNonGroupBy, ", " );
-		var newSql             = "select";
-		var delim              = " ";
-		var col                = "";
-
-		for( col in arrColumnInGroupBy ){
-			newSql &= delim & col;
-			delim  = ", ";
-		}
-
-		newSql = REReplace( arguments.sql, "select.*?from", newSql & " from ", "one" );
-		newSql = " , ( " & newSql & " group by "  & strNonGroupBy & " ) as Temp ";
-		delim = " ";
-
-		if ( FindNoCase( "where", sqlNonGroupBy, 1 ) > 0 ) {
-			newSql = Replace( sqlNonGroupBy, "where", newSql & " where ", "one" );
-			for( col in arrColumnInGroupBy) {
-				newSql &=" and " & col & " = " & " Temp." & REReplace( col, ".*?\.", "", "one" );
-			}
-		} else {
-			newSql = sqlNonGroupBy & newSql & " where ";
-			for( col in arrColumnInGroupBy ) {
-				newSql &= delim & col & " = " & " Temp." & REReplace( col, ".*?\.", "", "one" );
-				delim = " and ";
-			}
-		}
-
-		return newSql;
-	}
-
 	private boolean function containsAggregateFunctions( required string sql ) {
-		return ReFindNoCase( "\b(SUM|COUNT|AVG|MIN|MAX)\(", arguments.sql );
+		return ReFindNoCase( "\b(SUM|COUNT|AVG|MIN|MAX|GROUP_CONCAT|STRING_AGG)\s*\(", arguments.sql );
 	}
 
 	public string function getConcatenationSql( required string leftExpression, required string rightExpression ) {
 		return "#leftExpression# || #rightExpression#";
+	}
+
+	public string function getGroupConcatSql( required string expression, boolean distinct=false ) {
+		return "string_agg( #arguments.distinct ? 'distinct ' : ''#(#arguments.expression#)" & "::text, ',' )";
+	}
+
+	public string function getLikeOperator() {
+		return "ilike";
+	}
+
+	public string function getCaseInsensitiveCompareSql( required string leftExpression, required string rightExpression ) {
+		return "lower( #arguments.leftExpression# ) = lower( #arguments.rightExpression# )";
+	}
+
+	public string function getUnixTimestampSql( required string expression ) {
+		return "extract( epoch from #arguments.expression# )";
+	}
+
+	public string function getFromUnixTimeSql( required string expression ) {
+		return "to_timestamp( #arguments.expression# )";
+	}
+
+	public boolean function supportsGroupBySingleField() {
+		return true;
+	}
+
+	public boolean function isPostgreSql() {
+		return true;
 	}
 
 	public string function sqlDataTypeToCfSqlDatatype( required string sqlDataType ) {
@@ -514,8 +518,9 @@ component extends="BaseAdapter" {
 			   ,          boolean  autoIncrement = false
 
 	   ) {
-			var columnAlter = structNew();
-			var columnType  = escapeEntity( arguments.columnName );
+			var columnAlter   = structNew();
+			var columnType    = escapeEntity( arguments.columnName );
+			var escapedColumn = escapeEntity( arguments.columnName );
 
 			columnType &= " Type";
 
@@ -536,16 +541,21 @@ component extends="BaseAdapter" {
 						break;
 					case "double":
 						columnType &= " float";
-					case "tinyint":
-						columnType &= " smallint USING (#arguments.columnName#::::smallint)";
 						arguments.maxLength = 0;
+						break;
+					case "tinyint":
+						columnType &= " smallint USING (" & escapedColumn & "::smallint)";
+						arguments.maxLength = 0;
+						break;
+					case "bit":
+						arguments.maxLength = 0;
+						columnType &= " boolean USING (" & escapedColumn & "::int::boolean)";
 						break;
 					case "bigint":
 					case "int":
 					case "float":
-					case "bit":
 						arguments.maxLength = 0;
-						columnType &= " #arguments.dbType# USING (#arguments.columnName#::::#arguments.dbType#)";
+						columnType &= " #arguments.dbType# USING (" & escapedColumn & "::" & arguments.dbType & ")";
 						break;
 					case "text":
 						arguments.maxLength = 0;
@@ -565,10 +575,6 @@ component extends="BaseAdapter" {
 				columnType &= "(#arguments.maxLength#)";
 			}
 
-			if ( arguments.primaryKey ) {
-				columnType &= " primary key";
-			}
-
 			columnAlter['columnSet'] = escapeEntity( arguments.columnName ) & ( isNullable ? " Drop not null" : " Set not null" );
 			columnAlter['columnType'] = columnType;
 			return columnAlter;
@@ -579,7 +585,7 @@ component extends="BaseAdapter" {
 	}
 
 	public string function getAllTablesSql() {
-		return "select table_name from information_schema.tables where table_type='base table' and table_schema = current_database()";
+		return "select table_name from information_schema.tables where table_type = 'BASE TABLE' and table_schema = current_schema()";
 	}
 
 
@@ -596,6 +602,7 @@ component extends="BaseAdapter" {
 	           join information_schema.constraint_column_usage as ccu
 	             on ccu.constraint_name = tc.constraint_name
 	            and ccu.table_schema    = tc.table_schema
-	           where constraint_type = 'foreign key'";
+	           where tc.constraint_type = 'FOREIGN KEY'
+	             and tc.table_schema    = current_schema()";
 	}
 }

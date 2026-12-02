@@ -481,11 +481,15 @@ component extends="preside.system.base.AdminHandler" {
 		if ( validationResult.validated() ) {
 			var resaveDraft = isTrue( prc.template._version_has_drafts ?: "" );
 			if ( resaveDraft ) {
+				var emailDbAdapter      = presideObjectService.getDbAdapterForObject( "email_template" );
+				var attachmentsSelect   = emailDbAdapter.isPostgreSql()
+					? "#emailDbAdapter.getGroupConcatSql( 'attachments.id' )# as attachments"
+					: "group_concat( attachments.id ) as attachments";
 				var draftRecord = emailTemplateService.getTemplate(
 					  id                = id
 					, allowDrafts       = true
 					, fromVersionTable  = true
-					, extraSelectFields = [ "group_concat( attachments.id ) as attachments" ]
+					, extraSelectFields = [ attachmentsSelect ]
 				);
 				var keysToOmit  = [
 					  "id"

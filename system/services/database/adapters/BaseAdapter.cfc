@@ -485,6 +485,30 @@ component {
 		return "getConcatenationSql() not implemented. Must be implemented by extended adapters.";
 	}
 
+	public string function getGroupConcatSql( required string expression, boolean distinct=false ) {
+		return "group_concat( #arguments.distinct ? 'distinct ' : ''##arguments.expression# )";
+	}
+
+	public string function getLikeOperator() {
+		return "like";
+	}
+
+	public string function getCaseInsensitiveCompareSql( required string leftExpression, required string rightExpression ) {
+		return "#arguments.leftExpression# = #arguments.rightExpression#";
+	}
+
+	public string function getUnixTimestampSql( required string expression ) {
+		return "unix_timestamp( #arguments.expression# )";
+	}
+
+	public string function getFromUnixTimeSql( required string expression ) {
+		return "from_unixtime( #arguments.expression# )";
+	}
+
+	public boolean function isPostgreSql() {
+		return false;
+	}
+
 	public boolean function supportsRenameInAlterColumnStatement() {
 		return true;
 	}

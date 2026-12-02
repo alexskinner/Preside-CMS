@@ -339,6 +339,12 @@ component extends="BaseAdapter" {
 		return "Cast( #leftExpression# as nvarchar( MAX ) ) + Cast( #rightExpression# as nvarchar( MAX ) )";
 	}
 
+	public string function getGroupConcatSql( required string expression, boolean distinct=false ) {
+		if ( arguments.distinct ) {
+			return "string_agg( distinct cast( #arguments.expression# as nvarchar( max ) ), ',' )";
+		}
+		return "string_agg( cast( #arguments.expression# as nvarchar( max ) ), ',' )";
+	}
 
 	public boolean function supportsCascadeUpdateDelete() {
 		return false;

@@ -852,6 +852,7 @@ component {
 		var relationshipGuidance = _getRelationshipGuidance();
 		var searchTerms          = arguments.expandTerms ? listToArray( arguments.q, " " ) : [ arguments.q ];
 		var enumParamTerms       = [];
+		var likeOperator         = poService.getDbAdapterForObject( arguments.objectName ).getLikeOperator();
 
 		if ( arguments.searchFields.len() ) {
 			var parsedFields = poService.parseSelectFields(
@@ -887,7 +888,7 @@ component {
 							}
 						}
 					}
-					filter &= delim & field & " like :#paramName#";
+					filter &= delim & field & " #likeOperator# :#paramName#";
 					delim = " or ";
 				}
 
@@ -937,7 +938,7 @@ component {
 								}
 							}
 
-							filter &= delim & fullFieldName & " like :#paramName#";
+							filter &= delim & fullFieldName & " #likeOperator# :#paramName#";
 							delim = " or ";
 						}
 					}

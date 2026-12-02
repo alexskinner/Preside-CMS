@@ -1172,11 +1172,15 @@ component extends="preside.system.base.AdminHandler" {
 			var objPropRelationship = presideObjectService.getObjectPropertyAttribute( sourceObject, sourceObjectField, "relationship" );
 
 			if ( objPropRelationship == "many-to-many" ) {
+				var dbAdapter         = presideObjectService.getDbAdapterForObject( sourceObject );
+				var groupConcatSelect = dbAdapter.isPostgreSql()
+					? "#dbAdapter.getGroupConcatSql( '#sourceObjectField#.id' )# AS ids"
+					: "GROUP_CONCAT( #sourceObjectField#.id ) AS ids";
 				var objPropQuery = presideObjectService.selectManyToManyData(
 					  objectName   = sourceObject
 					, propertyName = sourceObjectField
 					, id           = sourceIdValue
-					, selectFields = [ "GROUP_CONCAT( #sourceObjectField#.id ) AS ids" ]
+					, selectFields = [ groupConcatSelect ]
 				);
 
 				defaultValue = objPropQuery.ids ?: "";

@@ -219,7 +219,10 @@ component displayName="Website permissions service" {
 		var dao = _getAppliedPermDao();
 
 		transaction {
-			dao.deleteData( filter="user = :user and context is null and context_key is null", filterParams={ user=arguments.userId } );
+			var userFilter = _getAppliedPermDao().getDbAdapter().isPostgreSql()
+				? "website_applied_permission.user = :user and context is null and context_key is null"
+				: "user = :user and context is null and context_key is null";
+			dao.deleteData( filter=userFilter, filterParams={ user=arguments.userId } );
 			for( var permissionKey in arguments.permissions ){
 				dao.insertData({
 					  permission_key = permissionKey
@@ -378,9 +381,12 @@ component displayName="Website permissions service" {
 			}
 		}
 
+		var userPermFilter = _getAppliedPermDao().getDbAdapter().isPostgreSql()
+			? "website_applied_permission.user in ( :website_user.id ) and context is null and context_key is null"
+			: "user in ( :website_user.id ) and context is null and context_key is null";
 		var userPerms = _getAppliedPermDao().selectData(
 			  selectFields = [ "granted", "permission_key" ]
-			, filter       = "user in ( :website_user.id ) and context is null and context_key is null"
+			, filter       = userPermFilter
 			, filterParams = { "website_user.id" = arguments.user }
 			, forceJoins   = "inner"
 		);
@@ -448,9 +454,12 @@ component displayName="Website permissions service" {
 		if ( IsNull( local.contextPerms ) ) {
 			contextPerms = {};
 
+			var userNotNullClause = _getAppliedPermDao().getDbAdapter().isPostgreSql()
+				? "website_applied_permission.user is not null"
+				: "user is not null";
 			var permsFromDb  = _getAppliedPermDao().selectData(
 				  selectFields = [ "granted", "context_key", "permission_key", benefitsEnabled ? "benefit" : "'' as benefit", "user" ]
-				, filter       = "context = :context and ( #( benefitsEnabled ? "benefit is not null or " : "" )# user is not null )"
+				, filter       = "context = :context and ( #( benefitsEnabled ? "benefit is not null or " : "" )# #userNotNullClause# )"
 				, filterParams = { context = cntext }
 			);
 
@@ -562,8 +571,13 @@ component displayName="Website permissions service" {
 
 	private query function _getComboBenefits() {
 		if ( $isFeatureEnabled( "websiteBenefits" ) ) {
+			var dbAdapter           = _getBenefitsDao().getDbAdapter();
+			var combinedBenefitsSql = dbAdapter.isPostgreSql()
+				? "#dbAdapter.getGroupConcatSql( 'combined_benefits.id', true )# as combined_benefits"
+				: "group_concat( distinct combined_benefits.id ) as combined_benefits";
+
 			return _getBenefitsDao().selectData(
-				  selectFields = [ "website_benefit.id", "website_benefit.combined_benefits_are_inclusive", "group_concat( distinct combined_benefits.id ) as combined_benefits" ]
+				  selectFields = [ "website_benefit.id", "website_benefit.combined_benefits_are_inclusive", combinedBenefitsSql ]
 				, groupBy      = "website_benefit.id,website_benefit.combined_benefits_are_inclusive"
 				, forceJoins   = "inner"
 			);

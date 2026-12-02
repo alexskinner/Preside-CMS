@@ -782,8 +782,10 @@ component displayName="Admin login service" {
 	}
 
 	private query function _getUserByLoginId( required string loginId ) {
+		var dbAdapter = _getUserDao().getDbAdapter();
+
 		return _getUserDao().selectData(
-			  filter       = "( login_id = :login_id or email_address = :login_id ) and active = '1'"
+			  filter       = "( #dbAdapter.getCaseInsensitiveCompareSql( 'login_id', ':login_id' )# or #dbAdapter.getCaseInsensitiveCompareSql( 'email_address', ':login_id' )# ) and active = '1'"
 			, filterParams = { login_id = arguments.loginId }
 			, useCache     = false
 		);

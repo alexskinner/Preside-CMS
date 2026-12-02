@@ -89,7 +89,7 @@ component displayname="Site service" {
 		var siteDao   = _getSiteDao();
 		var dbAdapter = siteDao.getDbAdapter();
 		var possibleMatches = siteDao.selectData(
-			  filter       = "( domain = '*' or domain = :domain )"
+			  filter       = "( domain = '*' or #dbAdapter.getCaseInsensitiveCompareSql( 'domain', ':domain' )# )"
 			, filterParams = { domain = arguments.domain }
 			, orderBy      = "#dbAdapter.getLengthFunctionSql( 'domain' )# desc, #dbAdapter.getLengthFunctionSql( 'path' )# desc"
 		);
@@ -102,7 +102,7 @@ component displayname="Site service" {
 
 		var aliasMatch = _getSiteAliasDomainDao().selectData(
 			  selectFields = [ "site" ]
-			, filter       = "( site_alias_domain.domain = '*' or site_alias_domain.domain = :domain )"
+			, filter       = "( site_alias_domain.domain = '*' or #dbAdapter.getCaseInsensitiveCompareSql( 'site_alias_domain.domain', ':domain' )# )"
 			, filterParams = { domain = arguments.domain }
 			, orderBy      = "#dbAdapter.getLengthFunctionSql( 'site_alias_domain.domain' )# desc"
 		);
@@ -146,7 +146,7 @@ component displayname="Site service" {
 		var siteDao   = _getSiteDao();
 		var dbAdapter = siteDao.getDbAdapter();
 		var sites     = siteDao.selectData(
-			  filter       = "( domain = '*' or domain = :domain )"
+			  filter       = "( domain = '*' or #dbAdapter.getCaseInsensitiveCompareSql( 'domain', ':domain' )# )"
 			, filterParams = { domain = arguments.domain }
 			, orderBy      = "#dbAdapter.getLengthFunctionSql( 'domain' )# desc, #dbAdapter.getLengthFunctionSql( 'path' )#"
 		);

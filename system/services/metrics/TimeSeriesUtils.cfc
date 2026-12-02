@@ -13,8 +13,9 @@ component {
 	variables._MONTH  = variables._WEEK * 4;
 	variables._YEAR   = variables._WEEK * 52;
 
-	property name="sqlRunner" inject="sqlRunner";
-	property name="dsn"       inject="coldbox:setting:dsn";
+	property name="sqlRunner"      inject="sqlRunner";
+	property name="dsn"            inject="coldbox:setting:dsn";
+	property name="adapterFactory" inject="adapterFactory";
 
 // CONSTRUCTOR
 	public any function init() {
@@ -188,6 +189,20 @@ component {
 	}
 
 	public array function getExpectedTimes( resolution, startDate, endDate ) {
+		if ( adapterFactory.getAdapter( dsn ).isPostgreSql() ) {
+			var expectedTimes = [];
+			var stepSeconds   = Val( arguments.resolution.seconds ?: 0 );
+			var epochStart    = Int( DateDiff( "s", "1970-01-01 00:00:00", arguments.startDate ) / stepSeconds ) * stepSeconds;
+			var current       = DateAdd( "s", epochStart, "1970-01-01 00:00:00" );
+
+			while( current <= arguments.endDate ) {
+				ArrayAppend( expectedTimes, current );
+				current = DateAdd( "s", stepSeconds, current );
+			}
+
+			return expectedTimes;
+		}
+
 		var daysDiff  = DateDiff( "d", arguments.startDate, arguments.endDate );
 		var hoursDiff = DateDiff( "h", arguments.startDate, arguments.endDate );
 		var minsDiff  = DateDiff( "n", arguments.startDate, arguments.endDate );
@@ -275,6 +290,38 @@ component {
 
 // helpers
 	private string function _calculateTimeValue( timefield, timeResolution, timeFieldIsEpoch, epochResolution ) {
+		var dbAdapter = adapterFactory.getAdapter( dsn );
+
+		if ( dbAdapter.isPostgreSql() ) {
+			if ( !arguments.timeFieldIsEpoch ) {
+				return "#dbAdapter.getFromUnixTimeSql( 'floor( #dbAdapter.getUnixTimestampSql( arguments.timeField )# / #timeResolution.seconds# ) * #timeResolution.seconds#' )# as _time";
+			}
+
+			var pgDivider    = arguments.timeResolution.seconds;
+			var pgMultiplier = pgDivider;
+
+			switch( arguments.epochResolution ) {
+				case "d":
+					pgDivider = arguments.timeResolution.seconds / 60 / 60 / 24;
+					pgMultiplier = pgDivider * ( 60 * 60 * 24 );
+				break;
+				case "h":
+					pgDivider = arguments.timeResolution.seconds / 60 / 60;
+					pgMultiplier = pgDivider * ( 60 * 60 );
+				break;
+				case "n":
+					pgDivider = arguments.timeResolution.seconds / 60;
+					pgMultiplier = pgDivider * ( 60 );
+				break;
+				case "s":
+					pgDivider = arguments.timeResolution.seconds;
+					pgMultiplier = pgDivider;
+				break;
+			}
+
+			return "#dbAdapter.getFromUnixTimeSql( 'floor( #arguments.timeField# / #pgDivider# ) * #pgMultiplier#' )# as _time";
+		}
+
 		if ( !arguments.timeFieldIsEpoch ) {
 			return  "from_unixtime(floor(UNIX_TIMESTAMP(#arguments.timeField#)/#timeResolution.seconds#)*#timeResolution.seconds#) as _time";
 		}

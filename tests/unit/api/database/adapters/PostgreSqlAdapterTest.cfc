@@ -93,30 +93,43 @@
 		</cfscript>
 	</cffunction>
 
-	<cffunction name="test04_getSelectSql_shouldStripQuotedAliasesInAutoGroupBy" returntype="void">
+	<cffunction name="test03_3_getColumnDefinitionSql_shouldMapBitToBoolean" returntype="void">
+		<cfscript>
+			var adapter  = _getAdapter();
+			var expected = """mycolumn"" boolean null";
+			var result   = adapter.getColumnDefinitionSql(
+				  columnName = "mycolumn"
+				, dbType     = "bit"
+				, nullable   = true
+			);
+
+			super.assertEquals( expected, result );
+		</cfscript>
+	</cffunction>
+
+	<cffunction name="test04_getSelectSql_shouldPassThroughCallerGroupBy" returntype="void">
 		<cfscript>
 			var adapter    = _getAdapter();
 			var result     = adapter.getSelectSql(
 				  tableName     = "page"
 				, selectColumns = [ "page._hierarchy_slug as ""full_slug""", "Count(*) as cnt" ]
-				, groupBy       = "page._hierarchy_slug as ""full_slug"""
+				, groupBy       = "page.id"
 			);
 			var groupByPos = FindNoCase( "group by", result );
 			var groupBySql = groupByPos ? Mid( result, groupByPos, Len( result ) ) : "";
 
-			super.assert( groupByPos, "Should include GROUP BY clause when aggregate functions are present" );
-			super.assert( FindNoCase( "page._hierarchy_slug", groupBySql ), "Should include non-aggregate column in GROUP BY" );
-			super.assert( !FindNoCase( "as ""full_slug""", groupBySql ), "Should strip quoted alias from GROUP BY clause" );
+			super.assert( groupByPos, "Should include GROUP BY clause from caller" );
+			super.assert( FindNoCase( "page.id", groupBySql ), "Should pass through caller GROUP BY" );
+			super.assert( !FindNoCase( "as Temp", result ), "Should not rewrite into Temp subquery" );
 		</cfscript>
 	</cffunction>
 
-	<cffunction name="test05_getSelectSql_shouldHandleUnquotedAliasesInAutoGroupBy" returntype="void">
+	<cffunction name="test05_getSelectSql_shouldAutoGroupByWhenAggregatesPresentAndNoGroupBy" returntype="void">
 		<cfscript>
 			var adapter    = _getAdapter();
 			var result     = adapter.getSelectSql(
 				  tableName     = "test"
 				, selectColumns = [ "test.col as myalias", "Sum(test.value) as total" ]
-				, groupBy       = "test.col as myalias"
 			);
 			var groupByPos = FindNoCase( "group by", result );
 			var groupBySql = groupByPos ? Mid( result, groupByPos, Len( result ) ) : "";
@@ -124,6 +137,19 @@
 			super.assert( groupByPos, "Should include GROUP BY clause when aggregate functions are present" );
 			super.assert( FindNoCase( "test.col", groupBySql ), "Should include non-aggregate column in GROUP BY" );
 			super.assert( !FindNoCase( "as myalias", groupBySql ), "Should strip unquoted alias from GROUP BY clause" );
+		</cfscript>
+	</cffunction>
+
+	<cffunction name="test05_1_getSelectSql_shouldDetectGroupConcatAndCountWithSpace" returntype="void">
+		<cfscript>
+			var adapter = _getAdapter();
+			var result  = adapter.getSelectSql(
+				  tableName     = "test"
+				, selectColumns = [ "test.col", "group_concat( test.value ) as vals", "count ( * ) as cnt" ]
+			);
+
+			super.assert( FindNoCase( "group by", result ), "Should auto GROUP BY for group_concat/count (" );
+			super.assert( FindNoCase( "test.col", result ), "Should include non-aggregate column" );
 		</cfscript>
 	</cffunction>
 
@@ -203,20 +229,19 @@
 		</cfscript>
 	</cffunction>
 
-	<cffunction name="test11_getSelectSql_shouldHandleGroupByWithoutWhereClause" returntype="void">
+	<cffunction name="test11_getSelectSql_shouldNotRewriteGroupByIntoTempSubquery" returntype="void">
 		<cfscript>
 			var adapter  = _getAdapter();
 			var result   = adapter.getSelectSql(
 				  tableName     = "admin_notification"
 				, tableAlias    = "admin_notification"
 				, selectColumns = [ "admin_notification.topic" ]
-				, groupBy       = "group by admin_notification.topic"
+				, groupBy       = "admin_notification.topic"
 			);
 
-			super.assert( FindNoCase( "select", result ), "Should include SELECT keyword" );
+			super.assert( FindNoCase( "group by admin_notification.topic", result ), "Should pass through GROUP BY" );
+			super.assert( !FindNoCase( "as Temp", result ), "Should not include Temp subquery alias" );
 			super.assert( !ReFindNoCase( "^\s*,", result ), "Should not start with a comma" );
-			super.assert( FindNoCase( "admin_notification.topic", result ), "Should include grouped column" );
-			super.assert( FindNoCase( "as Temp", result ), "Should include Temp subquery alias" );
 		</cfscript>
 	</cffunction>
 
@@ -240,6 +265,154 @@
 			super.assert( FindNoCase( "SELECT * FROM upd", result[1] ), "Should select from upd CTE to return updated rows" );
 			super.assert( FindNoCase( "SELECT * FROM ins", result[1] ), "Should select from ins CTE to return inserted rows" );
 			super.assert( !FindNoCase( "ON CONFLICT", result[1] ), "Should not use ON CONFLICT" );
+		</cfscript>
+	</cffunction>
+
+	<cffunction name="test13_getIfNullStatement_shouldUseCoalesce" returntype="void">
+		<cfscript>
+			var adapter  = _getAdapter();
+			var expected = "Coalesce( a, b ) as c";
+			var result   = adapter.getIfNullStatement( "a", "b", "c" );
+
+			super.assertEquals( expected, result );
+		</cfscript>
+	</cffunction>
+
+	<cffunction name="test14_requiresManualCommitForTransactions_shouldReturnFalse" returntype="void">
+		<cfscript>
+			super.assertFalse( _getAdapter().requiresManualCommitForTransactions() );
+		</cfscript>
+	</cffunction>
+
+	<cffunction name="test15_canToggleForeignKeyChecks_shouldReturnFalse" returntype="void">
+		<cfscript>
+			super.assertFalse( _getAdapter().canToggleForeignKeyChecks() );
+		</cfscript>
+	</cffunction>
+
+	<cffunction name="test16_getAllTablesSql_shouldUseBaseTableAndCurrentSchema" returntype="void">
+		<cfscript>
+			var result = _getAdapter().getAllTablesSql();
+
+			super.assert( FindNoCase( "BASE TABLE", result ), "Should filter BASE TABLE" );
+			super.assert( FindNoCase( "current_schema()", result ), "Should scope to current_schema()" );
+			super.assert( !FindNoCase( "current_database()", result ), "Should not use current_database() for schema" );
+		</cfscript>
+	</cffunction>
+
+	<cffunction name="test17_getAllForeignKeysSql_shouldUseUppercaseForeignKeyAndCurrentSchema" returntype="void">
+		<cfscript>
+			var result = _getAdapter().getAllForeignKeysSql();
+
+			super.assert( FindNoCase( "FOREIGN KEY", result ), "Should use uppercase FOREIGN KEY constraint type" );
+			super.assert( FindNoCase( "current_schema()", result ), "Should scope to current_schema()" );
+		</cfscript>
+	</cffunction>
+
+	<cffunction name="test18_getUpdateSql_shouldEscapeSetColumnNames" returntype="void">
+		<cfscript>
+			var result = _getAdapter().getUpdateSql(
+				  tableName      = "website_applied_permission"
+				, updateColumns  = [ "user", "granted" ]
+				, filter         = { id="abc" }
+				, tableAlias     = "website_applied_permission"
+			);
+
+			super.assert( FindNoCase( """user""", result ), "Should escape reserved user column" );
+			super.assert( FindNoCase( """granted""", result ), "Should escape granted column" );
+		</cfscript>
+	</cffunction>
+
+	<cffunction name="test19_getUpdateSql_withJoins_shouldUseIdInSubquery" returntype="void">
+		<cfscript>
+			var joins = [{
+				  tablename    = "related"
+				, tablealias   = "related"
+				, tablecolumn  = "id"
+				, jointotable  = "website_applied_permission"
+				, jointocolumn = "related"
+				, type         = "inner"
+			}];
+			var result = _getAdapter().getUpdateSql(
+				  tableName      = "website_applied_permission"
+				, updateColumns  = [ "granted" ]
+				, filter         = "related.x = :x"
+				, tableAlias     = "website_applied_permission"
+				, joins          = joins
+			);
+
+			super.assert( FindNoCase( " in (", result ), "Should use IN subquery for joined updates" );
+			super.assert( FindNoCase( "select ""website_applied_permission"".""id""", result ), "Should select alias.id in subquery" );
+			super.assert( !FindNoCase( " from ""related""", Left( result, FindNoCase( " in (", result ) ) ), "Should not use FROM join rewrite before WHERE IN" );
+		</cfscript>
+	</cffunction>
+
+	<cffunction name="test20_getDeleteSql_withJoins_shouldUseIdInSubquery" returntype="void">
+		<cfscript>
+			var joins = [{
+				  tablename    = "related"
+				, tablealias   = "related"
+				, tablecolumn  = "id"
+				, jointotable  = "page"
+				, jointocolumn = "related"
+				, type         = "inner"
+			}];
+			var result = _getAdapter().getDeleteSql(
+				  tableName  = "page"
+				, filter     = "related.x = :x"
+				, tableAlias = "page"
+				, joins      = joins
+			);
+
+			super.assert( FindNoCase( "delete from ""page"" as ""page""", result ), "Should delete from aliased table" );
+			super.assert( FindNoCase( " in (", result ), "Should use IN subquery for joined deletes" );
+			super.assert( FindNoCase( "select ""page"".""id""", result ), "Should select page.id in subquery" );
+			super.assert( !FindNoCase( "delete from ""page"" as ""page"" inner join", result ), "Should not use invalid join delete syntax" );
+		</cfscript>
+	</cffunction>
+
+	<cffunction name="test21_getGroupConcatSql_shouldUseStringAgg" returntype="void">
+		<cfscript>
+			var adapter = _getAdapter();
+
+			super.assertEquals( "string_agg( (col.id)::text, ',' )", adapter.getGroupConcatSql( "col.id" ) );
+			super.assertEquals( "string_agg( distinct (col.id)::text, ',' )", adapter.getGroupConcatSql( "col.id", true ) );
+		</cfscript>
+	</cffunction>
+
+	<cffunction name="test22_getLikeOperator_shouldReturnIlike" returntype="void">
+		<cfscript>
+			super.assertEquals( "ilike", _getAdapter().getLikeOperator() );
+		</cfscript>
+	</cffunction>
+
+	<cffunction name="test23_getCaseInsensitiveCompareSql_shouldUseLower" returntype="void">
+		<cfscript>
+			var expected = "lower( login_id ) = lower( :login_id )";
+			var result   = _getAdapter().getCaseInsensitiveCompareSql( "login_id", ":login_id" );
+
+			super.assertEquals( expected, result );
+		</cfscript>
+	</cffunction>
+
+	<cffunction name="test24_epochHelpers_shouldUseExtractAndToTimestamp" returntype="void">
+		<cfscript>
+			var adapter = _getAdapter();
+
+			super.assertEquals( "extract( epoch from created )", adapter.getUnixTimestampSql( "created" ) );
+			super.assertEquals( "to_timestamp( 123 )", adapter.getFromUnixTimeSql( "123" ) );
+		</cfscript>
+	</cffunction>
+
+	<cffunction name="test25_supportsGroupBySingleField_shouldReturnTrue" returntype="void">
+		<cfscript>
+			super.assertTrue( _getAdapter().supportsGroupBySingleField() );
+		</cfscript>
+	</cffunction>
+
+	<cffunction name="test26_isPostgreSql_shouldReturnTrue" returntype="void">
+		<cfscript>
+			super.assertTrue( _getAdapter().isPostgreSql() );
 		</cfscript>
 	</cffunction>
 
