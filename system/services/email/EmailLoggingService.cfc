@@ -1519,25 +1519,29 @@ component {
 			return;
 		}
 
-		var template = $getPresideObjectService().selectData(
-			  objectName   = "email_template_send_log"
-			, selectFields = [ "email_template" ]
-			, forceJoins   = "inner"
-			, filter       = {
-				  id                                        = arguments.message
-				, "email_template.stats_collection_enabled" = true
-			  }
-		);
-
-		if ( Len( template.email_template ) ) {
-			_getEmailStatsService().recordHit(
-				  emailTemplateId = template.email_template
-				, hitDate         = ( StructKeyExists( arguments, "hitDate" ) && IsDate( arguments.hitDate ) ) ? arguments.hitDate : Now()
-				, hitStat         = _activityToHitStat( arguments.activity )
-				, hitCount        = arguments.hitCount
-				, first           = arguments.first && arguments.hitCount > 0
-				, data            = arguments.data
+		try {
+			var template = $getPresideObjectService().selectData(
+				  objectName   = "email_template_send_log"
+				, selectFields = [ "email_template" ]
+				, forceJoins   = "inner"
+				, filter       = {
+					  id                                        = arguments.message
+					, "email_template.stats_collection_enabled" = true
+				  }
 			);
+
+			if ( Len( template.email_template ) ) {
+				_getEmailStatsService().recordHit(
+					  emailTemplateId = template.email_template
+					, hitDate         = ( StructKeyExists( arguments, "hitDate" ) && IsDate( arguments.hitDate ) ) ? arguments.hitDate : Now()
+					, hitStat         = _activityToHitStat( arguments.activity )
+					, hitCount        = arguments.hitCount
+					, first           = arguments.first && arguments.hitCount > 0
+					, data            = arguments.data
+				);
+			}
+		} catch ( any e ) {
+			$raiseError( e );
 		}
 	}
 

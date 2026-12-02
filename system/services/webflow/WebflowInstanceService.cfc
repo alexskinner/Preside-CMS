@@ -621,8 +621,12 @@ component {
 					, filterParams = { "stepId#paramSuffix#"={ type="cf_sql_varchar", value=arguments.webflowStep } }
 				} );
 			} else {
+				var dbAdapter  = $getPresideObject( targetObject ).getDbAdapter();
+				var havingSql  = dbAdapter.isPostgreSql()
+					? "#dbAdapter.getGroupConcatSql( 'instance_histories.result', true )# #dbAdapter.getLikeOperator()# :stepId#paramSuffix#"
+					: "GROUP_CONCAT( DISTINCT instance_histories.result ) LIKE :stepId#paramSuffix#";
 				ArrayAppend( extraFilters, {
-					  having       = "GROUP_CONCAT( DISTINCT instance_histories.result ) LIKE :stepId#paramSuffix#"
+					  having       = havingSql
 					, filterParams = { "stepId#paramSuffix#"={ type="cf_sql_varchar", value="%#arguments.webflowStep#" } }
 				} );
 			}

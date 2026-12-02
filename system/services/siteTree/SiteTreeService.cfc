@@ -1366,9 +1366,10 @@ component {
 		if ( arePageSlugsMultilingual() ) {
 			return _getPageIdWithMultilingualSlug( arguments.slug );
 		}
-		var page = _getPObj().selectData(
+		var dbAdapter = _getPObj().getDbAdapter();
+		var page      = _getPObj().selectData(
 			  selectFields = [ "page.id" ]
-			, filter       = "page.slug = :slug and page._hierarchy_slug = :_hierarchy_slug" // this double match is for performance - the full slug cannot be indexed because of its potential size
+			, filter       = "#dbAdapter.getCaseInsensitiveCompareSql( 'page.slug', ':slug' )# and #dbAdapter.getCaseInsensitiveCompareSql( 'page._hierarchy_slug', ':_hierarchy_slug' )#" // this double match is for performance - the full slug cannot be indexed because of its potential size
 			, filterParams = { slug = ListLast( arguments.slug, "/" ), _hierarchy_slug = arguments.slug }
 		);
 
@@ -1710,9 +1711,12 @@ component {
 		var page            = getSiteHomepage( selectFields=[ "page.id" ] );
 		var args            = { filter={}, selectFields=[ "page.id" ] };
 		var currentLanguage = $getColdbox().getRequestContext().getLanguage();
+		var dbAdapter       = pageObject.getDbAdapter();
 
 		for( var i=1; i<=slugPieces.len(); i++ ) {
-			args.filter       = "( IfNull( _translations.slug, page.slug ) = :page.slug and ( _translations.slug is null or _translations._translation_language = :_translations._translation_language ) ) and page.parent_page = :page.parent_page"
+			args.filter       = dbAdapter.isPostgreSql()
+				? "( #dbAdapter.getCaseInsensitiveCompareSql( 'Coalesce( _translations.slug, page.slug )', ':page.slug' )# and ( _translations.slug is null or _translations._translation_language = :_translations._translation_language ) ) and page.parent_page = :page.parent_page"
+				: "( IfNull( _translations.slug, page.slug ) = :page.slug and ( _translations.slug is null or _translations._translation_language = :_translations._translation_language ) ) and page.parent_page = :page.parent_page";
 			args.filterParams = {
 				  "page.slug"                           = slugPieces[ i ]
 				, "_translations._translation_language" = currentLanguage
@@ -1731,10 +1735,11 @@ component {
 
 	private void function _checkPageHistoryForSlug( required string slug ) {
 		var versionObjectName = _getPresideObjectService().getVersionObjectName( "page" );
+		var dbAdapter         = _getPresideObjectService().getDbAdapterForObject( versionObjectName );
 		var pageFromHistory   = _getPresideObjectService().selectData(
 			  objectName   = versionObjectName
 			, selectFields = [ "#versionObjectName#.id" ]
-			, filter       = "#versionObjectName#.slug = :slug and #versionObjectName#._hierarchy_slug = :_hierarchy_slug"
+			, filter       = "#dbAdapter.getCaseInsensitiveCompareSql( '#versionObjectName#.slug', ':slug' )# and #dbAdapter.getCaseInsensitiveCompareSql( '#versionObjectName#._hierarchy_slug', ':_hierarchy_slug' )#"
 			, filterParams = { slug = ListLast( arguments.slug, "/" ), _hierarchy_slug = arguments.slug }
 			, orderBy      = "#versionObjectName#._version_number desc"
 			, maxRows      = 1

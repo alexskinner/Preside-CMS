@@ -42,7 +42,11 @@ component extends="preside.system.base.AdminHandler" {
 				break;
 
 				case "many-to-many":
-					categoryFieldSelectFields = [ "GROUP_CONCAT( DISTINCT #args.listingCategoryField#.id ) AS id" ];
+					var categoryDbAdapter = presideObjectService.getDbAdapterForObject( args.objectName );
+					categoryFieldSelectFields = [ categoryDbAdapter.isPostgreSql()
+						? "#categoryDbAdapter.getGroupConcatSql( '#args.listingCategoryField#.id', true )# AS id"
+						: "GROUP_CONCAT( DISTINCT #args.listingCategoryField#.id ) AS id"
+					];
 					categoryFieldSourceObj    = categoryFieldProps.relatedto ?: "";
 				break;
 			}

@@ -30,28 +30,32 @@ component {
 		,          numeric hitCount   = 1
 		,          boolean first = false
 	) {
-		sqlRunner.runSql(
-			  dsn        = _getDsn()
-			, sql        = _getRecordHitSql( arguments.hitStat )
-			, params     = _prepareHitRecordParams( argumentCollection=arguments )
-			, returnType = "info"
-		);
-
-		if ( arguments.hitStat == "click" ) {
-			_recordClick(
-				  argumentCollection = arguments.data
-				, emailTemplateId    = arguments.emailTemplateId
-				, hitDate            = arguments.hitDate
-				, clickCount         = arguments.hitCount
+		try {
+			sqlRunner.runSql(
+				  dsn        = _getDsn()
+				, sql        = _getRecordHitSql( arguments.hitStat )
+				, params     = _prepareHitRecordParams( argumentCollection=arguments )
+				, returnType = "info"
 			);
-		}
-		if ( arguments.first ) {
-			if ( arguments.hitStat == "open" ) {
-				recordHit( argumentCollection=arguments, hitCount=1, hitStat="unique_open" );
-			}
+
 			if ( arguments.hitStat == "click" ) {
-				recordHit( argumentCollection=arguments, hitCount=1, hitStat="unique_click" );
+				_recordClick(
+					  argumentCollection = arguments.data
+					, emailTemplateId    = arguments.emailTemplateId
+					, hitDate            = arguments.hitDate
+					, clickCount         = arguments.hitCount
+				);
 			}
+			if ( arguments.first ) {
+				if ( arguments.hitStat == "open" ) {
+					recordHit( argumentCollection=arguments, hitCount=1, hitStat="unique_open" );
+				}
+				if ( arguments.hitStat == "click" ) {
+					recordHit( argumentCollection=arguments, hitCount=1, hitStat="unique_click" );
+				}
+			}
+		} catch ( any e ) {
+			$raiseError( e );
 		}
 	}
 
@@ -67,12 +71,16 @@ component {
 			return;
 		}
 
-		sqlRunner.runSql(
-			  dsn        = _getDsn()
-			, sql        = _getRecordClickSql()
-			, params     = _prepareClickRecordParams( argumentCollection=arguments )
-			, returnType = "info"
-		);
+		try {
+			sqlRunner.runSql(
+				  dsn        = _getDsn()
+				, sql        = _getRecordClickSql()
+				, params     = _prepareClickRecordParams( argumentCollection=arguments )
+				, returnType = "info"
+			);
+		} catch ( any e ) {
+			$raiseError( e );
+		}
 	}
 
 	public numeric function getStatCount(
@@ -385,6 +393,12 @@ component {
 					"values ( :hour_start, :template, :send_count, :delivery_count, :open_count, :unique_open_count, :bot_open_count, :click_count, :unique_click_count, :bot_click_count, :fail_count, :spam_count, :unsubscribe_count ) " &
 					"on duplicate key update {{hit_stat}} = {{hit_stat}} + :{{hit_stat_param}}";
 
+			} else if ( variables._dbadapterName == "PostgreSqlAdapter" ) {
+				variables._recordHitSql =
+					"insert into #tableName# (#hourStart#, #template#, #sendCount#, #deliveryCount#, #openCount#, #uniqueOpenCount#, #botOpenCount#, #clickCount#, #uniqueClickCount#, #botClickCount#, #failCount#, #spamCount#, #unsubscribeCount#) " &
+					"values ( :hour_start, :template, :send_count, :delivery_count, :open_count, :unique_open_count, :bot_open_count, :click_count, :unique_click_count, :bot_click_count, :fail_count, :spam_count, :unsubscribe_count ) " &
+					"on conflict ( #template#, #hourStart# ) do update set {{hit_stat}} = #tableName#.{{hit_stat}} + excluded.{{hit_stat}}";
+
 			} else {
 				variables._recordHitSql = "";
 			}
@@ -422,6 +436,12 @@ component {
 					"insert into #tableName# (#template#, #hourStart#, #link#, #linkBody#, #linkTitle#, #linkHash#, #clickCount# ) " &
 					"values ( :template, :hour_start, :link, :link_body, :link_title, :link_hash, :click_count ) " &
 					"on duplicate key update #clickCount# = #clickCount# + :click_count";
+
+			} else if ( variables._dbadapterName == "PostgreSqlAdapter" ) {
+				variables._recordClickSql =
+					"insert into #tableName# (#template#, #hourStart#, #link#, #linkBody#, #linkTitle#, #linkHash#, #clickCount# ) " &
+					"values ( :template, :hour_start, :link, :link_body, :link_title, :link_hash, :click_count ) " &
+					"on conflict ( #template#, #hourStart#, #linkHash# ) do update set #clickCount# = #tableName#.#clickCount# + excluded.#clickCount#";
 
 			} else {
 				variables._recordClickSql = "";
@@ -498,9 +518,17 @@ component {
 			, bot_click   = "bot_click"
 		};
 
+		var dbAdapter      = activityDao.getDbAdapter();
+		var activityHourSql = dbAdapter.isPostgreSql()
+			? "floor( #dbAdapter.getUnixTimestampSql( 'email_template_send_log_activity.datecreated' )# / 3600 )"
+			: "floor( unix_timestamp( email_template_send_log_activity.datecreated ) / 3600 )";
+		var uniqueHourSql = dbAdapter.isPostgreSql()
+			? "floor( #dbAdapter.getUnixTimestampSql( 'sub.first_instance' )# / 3600 )"
+			: "floor( unix_timestamp( sub.first_instance ) / 3600 )";
+
 		for( var at in activityTypes ) {
 			var summaries = activityDao.selectData(
-				  selectFields = [ "count(*) as n", "floor( unix_timestamp( email_template_send_log_activity.datecreated ) / 3600 ) as hour_start" ]
+				  selectFields = [ "count(*) as n", "#activityHourSql# as hour_start" ]
 				, filter       = { "message.email_template"=arguments.templateId, activity_type=at }
 				, extraFilters = [ dateFilter ]
 				, groupBy      = "hour_start"
@@ -528,7 +556,7 @@ component {
 			);
 			var summaries = sqlRunner.runSql(
 				  dsn    = activityDao.getDsn()
-				, sql    = "select count( sub.message ) as n, floor( unix_timestamp( sub.first_instance ) / 3600 ) as hour_start from ( #uniqueSubquery.sql# ) sub group by hour_start"
+				, sql    = "select count( sub.message ) as n, #uniqueHourSql# as hour_start from ( #uniqueSubquery.sql# ) sub group by hour_start"
 				, params = uniqueSubquery.params
 			);
 			for ( var s in summaries ) {
@@ -542,7 +570,7 @@ component {
 		}
 
 		var clicks = activityDao.selectData(
-			  selectFields = [ "count(*) as n", "floor( unix_timestamp( email_template_send_log_activity.datecreated ) / 3600 ) as hour_start", "link", "link_body", "link_title" ]
+			  selectFields = [ "count(*) as n", "#activityHourSql# as hour_start", "link", "link_body", "link_title" ]
 			, filter       = { activity_type="click", "message.email_template"=arguments.templateId }
 			, extraFilters = [ dateFilter ]
 			, groupBy      = "hour_start,link,link_body,link_title"

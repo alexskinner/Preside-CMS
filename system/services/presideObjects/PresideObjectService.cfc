@@ -3817,7 +3817,7 @@ component displayName="Preside Object Service" {
 			args.filterParams = args.filterParams ?: {};
 			StructAppend( args.filterParams, subQuery.params );
 
-			args.selectFields[ i ] = "ifnull( #subQueryAlias#.aggValue, 0 ) as #alias#";
+			args.selectFields[ i ] = "coalesce( #subQueryAlias#.aggValue, 0 ) as #alias#";
 			ArrayAppend( args.extraJoins, {
 				  subQuery       = subQuery.sql
 				, subQueryAlias  = subQueryAlias
